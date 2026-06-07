@@ -22,8 +22,11 @@ def embed_text(text: str) -> np.ndarray:
         v = model.encode(text, convert_to_numpy=True).astype(np.float32)
     """
     # TODO: load all-MiniLM-L6-v2 (consider loading once at module level for speed)
+    from sentence_transformers import SentenceTransformer
+    model = SentenceTransformer("all-MiniLM-L6-v2")
     # TODO: encode the text and return as float32 numpy array of shape (384,)
-    raise NotImplementedError("embed_text is not yet implemented")
+    v = model.encode(text, convert_to_numpy=True).astype(np.float32)
+    return v
 
 
 def weaviate_ready(url: str) -> bool:
@@ -33,7 +36,10 @@ def weaviate_ready(url: str) -> bool:
     raising a connection error.
     """
     # TODO: try weaviate.Client(url).is_ready(); return False on any exception
-    raise NotImplementedError("weaviate_ready is not yet implemented")
+    try:
+        return weaviate.Client(url).is_ready()
+    except:
+        return False
 
 
 def ingest_corpus(client: weaviate.Client, class_name: str, items: list[dict]) -> int:
@@ -50,7 +56,23 @@ def ingest_corpus(client: weaviate.Client, class_name: str, items: list[dict]) -
       client.query.aggregate(class_name).with_meta_count().do()
     """
     # TODO: if class_name not in client.schema, create it (vectorizer "none")
+    if not client.schema.exists(class_name):
+        class_obj = {
+            "class": class_name,
+            "vectorizer": "none",
+            "properties": [
+                {"name": "title", "dataType": ["text"]},
+                {"name": "text", "dataType": ["text"], "indexInverted": True},
+            ],
+        }
+        client.schema.create_class(class_obj)
     # TODO: batch-add each item with vector=item["vector"]
-    # TODO: flush the batch
-    # TODO: query the aggregate count and return it
-    raise NotImplementedError("ingest_corpus is not yet implemented")
+    with client.batch as batch:
+        for item in items:
+            batch.add_data_object(
+                {"title": item["title"], "text": item["text"]},
+                class_name,
+                vector=item["vector"],
+            )
+    result = client.query.aggregate(class_name).with_meta_count().do()
+    return result["data"]["Aggregate"][class_name][0]["meta"]["count"]
